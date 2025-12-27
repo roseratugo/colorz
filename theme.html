@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Colorz</title>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.2/color-thief.umd.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "Roboto", sans-serif;
+      background: transparent;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .container {
+      width: 400px;
+      height: 120px;
+      display: flex;
+      align-items: center;
+      background: #1a1a1a;
+      border-radius: 20px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+      transition: background-color 0.5s ease;
+      opacity: 0;
+      transform: translateY(20px);
+    }
+
+    .container.visible {
+      opacity: 1;
+      transform: translateY(0);
+      transition: background-color 0.5s ease, opacity 0.4s ease, transform 0.4s ease;
+    }
+
+    .cover {
+      width: 100px;
+      height: 120px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border-top-left-radius: 20px;
+      border-bottom-left-radius: 20px;
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+    }
+
+    .info {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 1;
+      padding: 16px;
+      overflow: hidden;
+    }
+
+    .title, .artist {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: color 0.5s ease;
+    }
+
+    .title {
+      font-size: 1.2em;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .artist {
+      font-size: 1em;
+      font-weight: 400;
+      color: #fff;
+      margin-top: 4px;
+    }
+
+    .text-dark .title,
+    .text-dark .artist {
+      color: #000;
+    }
+  </style>
+</head>
+<body>
+  <div class="container" id="container">
+    <img class="cover" id="cover" crossorigin="anonymous" src="" alt="">
+    <div class="info">
+      <div class="title" id="title"></div>
+      <div class="artist" id="artist"></div>
+    </div>
+  </div>
+
+  <script>
+    const colorThief = new ColorThief();
+    const container = document.getElementById('container');
+    const cover = document.getElementById('cover');
+    const title = document.getElementById('title');
+    const artist = document.getElementById('artist');
+
+    let currentTrack = null;
+
+    function getLuminance([r, g, b]) {
+      return 0.2126 * (r / 255) + 0.7152 * (g / 255) + 0.0722 * (b / 255);
+    }
+
+    function applyColor() {
+      if (!cover.complete || !cover.naturalWidth) return;
+
+      try {
+        const color = colorThief.getColor(cover);
+        container.style.backgroundColor = `rgb(${color.join(',')})`;
+
+        if (getLuminance(color) > 0.5) {
+          container.classList.add('text-dark');
+        } else {
+          container.classList.remove('text-dark');
+        }
+      } catch (e) {}
+    }
+
+    function updateUI(data) {
+      if (!data || !data.title) {
+        container.classList.remove('visible');
+        return;
+      }
+
+      const trackChanged = !currentTrack ||
+        currentTrack.title !== data.title ||
+        currentTrack.artist !== data.artist;
+
+      currentTrack = data;
+
+      title.textContent = data.title;
+      artist.textContent = data.artist || '';
+
+      if (data.coverUrl && data.coverUrl !== cover.src) {
+        cover.src = data.coverUrl;
+        cover.onload = applyColor;
+      }
+
+      container.classList.add('visible');
+    }
+
+    function connectSSE() {
+      const es = new EventSource('/api/stream');
+
+      es.addEventListener('track', (e) => {
+        try {
+          updateUI(JSON.parse(e.data));
+        } catch (err) {}
+      });
+
+      es.onerror = () => {
+        es.close();
+        setTimeout(connectSSE, 2000);
+      };
+    }
+
+    fetch('/api/now-playing')
+      .then(r => r.json())
+      .then(updateUI)
+      .catch(() => {});
+
+    connectSSE();
+  </script>
+</body>
+</html>
